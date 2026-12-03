@@ -37,7 +37,7 @@ st.set_page_config(
 from app.config import config
 from app.models.const import FILE_TYPE_IMAGES, FILE_TYPE_VIDEOS
 from app.models.schema import MaterialInfo, VideoAspect, VideoConcatMode, VideoParams
-from app.services import llm, voice
+from app.services import knowledge, llm, voice
 from app.services import task as tm
 from app.utils import utils
 
@@ -539,10 +539,10 @@ uploaded_files = []
 with st.container(border=True):
     st.write(tr("Video Script Settings"))
     params.video_subject = st.text_input(
-        tr("Video Subject"), value=st.session_state["video_subject"]
+        tr("Video Subject"), key="video_subject"
     ).strip()
     params.video_style = st.text_input(
-        tr("Video Style"), value=st.session_state["video_style"]
+        tr("Video Style"), key="video_style"
     ).strip()
 
     # def update_video_paths(st):
@@ -569,21 +569,41 @@ with st.container(border=True):
         format_func=lambda x: video_languages[x][0],  # 显示给用户的是标签
     )
     params.video_language = video_languages[selected_index][1]
+    use_knowledge = st.checkbox("使用企业知识库生成文案", key="use_knowledge")
 
     if st.button(
             tr("Generate Video Script"), key="auto_generate_script"
     ):
         with st.spinner(tr("Generating Video Script")):
-            script = llm.generate_script(
-                video_subject=params.video_subject, video_style=params.video_style, language=params.video_language
-            )
-            #terms = llm.generate_terms(params.video_subject, script)
-            st.session_state["video_script"] = script
-            #st.session_state["video_terms"] = ", ".join(terms)
+            if not params.video_subject:
+                st.error(tr("Please Enter the Video Subject"))
+            else:
+                try:
+                    references = knowledge.retrieve(params.video_subject) if use_knowledge else []
+                except knowledge.KnowledgeUnavailable as error:
+                    st.error(str(error))
+                else:
+                    script = llm.generate_script(
+                        video_subject=params.video_subject, video_style=params.video_style,
+                        language=params.video_language, video_seq=video_seq, references=references,
+                    )
+                    if script:
+                        st.session_state["video_script"] = script
+                        st.session_state["script_references"] = references
+                    else:
+                        st.error("文案生成失败，请检查语言模型配置后重试。")
 
     params.video_script = st.text_area(
-        tr("Video Script"), value=st.session_state["video_script"], height=280
+        tr("Video Script"), key="video_script", height=280
     )
+    if st.session_state.get("script_references"):
+        with st.expander("上次成功生成文案时的检索来源"):
+            for reference in st.session_state["script_references"]:
+                page = reference.get("page")
+                st.text(reference["source"] + (f" · 第 {page} 页" if page is not None else ""))
+                if reference.get("source_url"):
+                    st.text(reference["source_url"])
+                st.text(reference["content"])
     if st.button(tr("Generate Video Outline"), key="auto_generate_outline"):
         if not params.video_script:
             st.error(tr("Please Enter the Video Subject"))
@@ -591,8 +611,13 @@ with st.container(border=True):
 
         with st.spinner(tr("Generating Video Outline")):
             outline = llm.generate_outline(params.video_script, video_seq)
-            st.session_state.outline = outline
-            st.session_state.outline_generated = True
+            if outline:
+                st.session_state.outline = outline
+                st.session_state.outline_generated = True
+                for i, shot in outline.items():
+                    st.session_state[f"prompt_{i}"] = shot["prompt"]
+            else:
+                st.error("分镜生成失败，请检查语言模型配置后重试。")
 
 panel = st.columns(3)
 
@@ -859,19 +884,18 @@ with (st.container()):
                 with st.container(border=True):
                     if str(i) in st.session_state.outline:
                         outline_current = st.session_state.outline[str(i)]
-                        prompt_de = outline_current["prompt"]
-                        img_de = f"图片内容参考：{outline_current['img']}"
+                        st.session_state.setdefault(f"prompt_{i}", outline_current["prompt"])
+                        image_description = outline_current["img"]
+                        img_de = f"图片内容参考：{image_description}" if image_description else "上传图片（可选）"
                     else:  # 未通过ai生成分镜
                         if st.session_state.outline!={}:
                             logger.warning("分镜解析错误，分镜内容：" + str(st.session_state.outline))
-                        prompt_de = ""
                         img_de = "上传图片（可选）"
 
                     prompt = st.text_area(
                         "提示词",
                         key=f"prompt_{i}",
                         height=120,
-                        value=prompt_de,  # 空<ai生成outline<用户修改值
                     )
                     if str(i) not in st.session_state.material_blocks:
                         st.session_state.material_blocks[str(i)] = {"prompt": st.session_state[f"prompt_{i}"]}
