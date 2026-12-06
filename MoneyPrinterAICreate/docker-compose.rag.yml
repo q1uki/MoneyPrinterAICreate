@@ -1,0 +1,10 @@
+include:
+  - ../../EnterpriseKnowledgeRAG/compose.yaml
+
+services:
+  webui:
+    environment:
+      MONEYPRINTER_RAG_BASE_URL: http://knowledge-base:8001
+    depends_on:
+      knowledge-base:
+        condition: service_healthy

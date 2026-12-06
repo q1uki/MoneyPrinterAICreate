@@ -153,29 +153,26 @@ git clone https://github.com/harry0703/MoneyPrinterTurbo.git
 - 按照 `config.toml` 文件中的说明，配置好 `pexels_api_keys` 和 `llm_provider`，并根据 llm_provider 对应的服务商，配置相关的
   API Key
 
-### Docker部署 🐳
+### Docker 部署
 
-#### ① 启动Docker
+启动 Docker Desktop，使用 Docker Compose v2.24 或更新版本。在仓库内含 `Dockerfile` 的 `MoneyPrinterAICreate/` 子目录执行以下命令。保留已有的 `config.toml`，并按原有方式配置生成模型。
 
-如果未安装 Docker，请先安装 https://www.docker.com/products/docker-desktop/
-
-如果是Windows系统，请参考微软的文档：
-
-1. https://learn.microsoft.com/zh-cn/windows/wsl/install
-2. https://learn.microsoft.com/zh-cn/windows/wsl/tutorials/wsl-containers
-
-```shell
-cd MoneyPrinterTurbo
-docker-compose up
+```powershell
+if (-not (Test-Path config.toml)) { Copy-Item config.example.toml config.toml }
+docker compose up --build -d --wait webui
 ```
 
-#### ② 访问Web界面
+打开 [Web 界面](http://127.0.0.1:8501)。需要平台 API 时，运行 `docker compose up --build -d api`，然后打开 [API 文档](http://127.0.0.1:8080/docs)。`config.toml` 和 `storage/` 挂载自本机，镜像构建时排除本地配置与密钥。
 
-打开浏览器，访问 http://0.0.0.0:8501
+#### 与企业知识库一起启动
 
-#### ③ 访问API文档
+把两个 Git 仓库放在同一个父目录下。在 [EnterpriseKnowledgeRAG](https://github.com/q1uki/EnterpriseKnowledgeRAG#docker-部署) 准备资料、索引和 `.env`，再从当前子目录启动：
 
-打开浏览器，访问 http://0.0.0.0:8080/docs 或者 http://0.0.0.0:8080/redoc
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.rag.yml up --build -d --wait webui
+```
+
+Compose 会同时启动知识库。平台通过容器内地址 `http://knowledge-base:8001` 检索，用户在 Web 界面勾选「使用企业知识库生成文案」即可使用。知识库已单独启动时，先用其原有的 `docker compose down` 停止服务，再启动这组容器。停止这组容器时使用相同的两个 `-f` 参数运行 `down`，挂载的数据仍保存在本机。
 
 ### 手动部署 📦
 

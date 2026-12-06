@@ -1,24 +1,32 @@
-x-common-volumes: &common-volumes
-  - ./:/MoneyPrinterTurbo
+x-moneyprinter: &moneyprinter
+  image: moneyprinter-aicreate:local
+  build: .
+  environment:
+    - MONEYPRINTER_RAG_BASE_URL
+    - MONEYPRINTER_LLM_API_KEY
+    - MONEYPRINTER_LLM_BASE_URL
+    - MONEYPRINTER_LLM_MODEL
+  volumes:
+    - type: bind
+      source: ./config.toml
+      target: /MoneyPrinterTurbo/config.toml
+      bind:
+        create_host_path: false
+    - ./storage:/MoneyPrinterTurbo/storage
 
 services:
   webui:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: "webui"
+    <<: *moneyprinter
     ports:
-      - "8501:8501"
-    command: [ "streamlit", "run", "./webui/Main.py","--browser.serverAddress=127.0.0.1","--server.enableCORS=True","--browser.gatherUsageStats=False" ]
-    volumes: *common-volumes
-    restart: always
+      - "127.0.0.1:${MONEYPRINTER_WEB_PORT:-8501}:8501"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: "api"
+    <<: *moneyprinter
     ports:
-      - "8080:8080"
-    command: [ "python3", "main.py" ]
-    volumes: *common-volumes
-    restart: always
+      - "127.0.0.1:${MONEYPRINTER_API_PORT:-8080}:8080"
+    command: ["python", "main.py"]
